@@ -249,6 +249,7 @@ const ENERGY_VISIBLE_FRAMES = 500;   // 10 seconds at 50Hz
 const LETTER_VISIBLE_FRAMES = 400;   // 8 seconds at 50Hz
 const SCORE_FOR_KILLING = 5;
 const SCORE_FOR_ENERGY = 20;
+const SCORE_FOR_LETTER = 10;
 const SCORE_FOR_JETPAC = 100;
 const FUEL_VOLUME = 20;                 // fuel units per pickup
 const LETTER_CAPTION_X = 112;
@@ -3437,6 +3438,7 @@ main:
             {
                 letter_caption_mask = letter_caption_mask | (1 << i);
             }
+            add_score(SCORE_FOR_LETTER);
             call PlaySoundEffect(SFX_LETTER);
 
             if(letter_caption_mask == LETTER_CAPTION_MASK_ALL)
