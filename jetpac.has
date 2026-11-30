@@ -327,7 +327,7 @@ main:
         cpu_type = GetCPUType();
     }
 
-    native proc peek_b(__reg(a0) a: long) -> byte {
+    inline native proc peek_b(__reg(a0) a: long) -> byte {
         asm {
             moveq #0,d0
             move.b (a0),d0
@@ -336,7 +336,7 @@ main:
 
     // Wait exactly one new video frame (prevents fast CPUs from returning
     // multiple times while the beam is still on the same VBlank line).
-    native proc WaitFrame() -> void {
+    inline native proc WaitFrame() -> void {
         asm {
             movem.l d0,-(sp)
 .wf_leave_line:
