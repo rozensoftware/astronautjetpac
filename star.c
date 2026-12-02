@@ -26,6 +26,7 @@
 #define BYTES_PER_ROW   (SCREEN_WIDTH / 8)            /* 40  */
 #define ROW_STRIDE      (NUM_PLANES * BYTES_PER_ROW)  /* 200 */
 #define NUM_STARS       40
+#define STARS_PER_FRAME 10
 
 typedef unsigned char  u8;
 typedef unsigned short u16;
@@ -43,20 +44,23 @@ static u16 star_rand(void)
 /* ---- Star table ---------------------------------------------------------- */
 static u16 star_x[NUM_STARS];
 static u16 star_y[NUM_STARS];
+static u16 star_row_off[NUM_STARS];
 static u8  star_color[NUM_STARS];
+static u16 star_anim_cursor = 0;
 
 /* ---- Internal pixel plotter --------------------------------------------- */
 /*
  * plot_pixel - set a single pixel to a 5-bit colour index.
  * screen : base of the video buffer (gfx_current_screen_ptr)
- * x, y   : pixel coordinates (0-based)
+ * x      : pixel x (0-based)
+ * row_off: precomputed y * ROW_STRIDE
  * color  : colour register index 0-31 (0 = background / erase)
  *
  * Inlined and unrolled for performance (5 bitplanes fixed).
  */
-static inline void plot_pixel(u8 *screen, u16 x, u16 y, u8 color)
+static inline void plot_pixel(u8 *screen, u16 x, u16 row_off, u8 color)
 {
-    int byte_off = (int)y * ROW_STRIDE + (int)(x >> 3);
+    int byte_off = (int)row_off + (int)(x >> 3);
     u8  bit_mask = 0x80u >> (x & 7u);
     u8 *bp = screen + byte_off;
 
@@ -85,31 +89,40 @@ static inline void plot_pixel(u8 *screen, u16 x, u16 y, u8 color)
 void stars_init(u8 *screen)
 {
     int i;
+    star_anim_cursor = 0;
     for (i = 0; i < NUM_STARS; i++) {
         /* Map [0,65535] → [0, SCREEN_WIDTH-1]  via multiply+shift (uses mulu.w,
          * no software-division helper required on 68000).
          * x = (rand * 320) >> 16  →  [0, 319]
          * y = rand >> 8           →  [0, 255] (SCREEN_HEIGHT is exactly 256) */
-        star_x[i]     = (u16)(((u32)star_rand() * (u32)SCREEN_WIDTH) >> 16);
-        star_y[i]     = (u16)(star_rand() >> 8);
-        star_color[i] = (u8)((star_rand() & 30u) + 1u); /* 1..31 */
-        plot_pixel(screen, star_x[i], star_y[i], star_color[i]);
+        star_x[i]       = (u16)(((u32)star_rand() * (u32)SCREEN_WIDTH) >> 16);
+        star_y[i]       = (u16)(star_rand() >> 8);
+        star_row_off[i] = (u16)(star_y[i] * ROW_STRIDE);
+        star_color[i]   = (u8)((star_rand() & 30u) + 1u); /* 1..31 */
+        plot_pixel(screen, star_x[i], star_row_off[i], star_color[i]);
     }
 }
 
 /*
- * stars_animate - assign each existing star a new random colour index.
+ * stars_animate - recolour a rotating subset of stars each frame.
  * screen : pointer to the active video buffer (gfx_current_screen_ptr)
  *
- * Each star is given a new random colour (1-31) and redrawn in place.
+ * Recolours STARS_PER_FRAME stars per call (full field every 4 frames).
  * plot_pixel() fully overwrites all five bitplanes, so an explicit erase
  * pass would only duplicate work.
  */
 void stars_animate(u8 *screen)
 {
-    int i;
-    for (i = 0; i < NUM_STARS; i++) {
-        star_color[i] = (u8)((star_rand() & 30u) + 1u);        /* recolour */
-        plot_pixel(screen, star_x[i], star_y[i], star_color[i]); /* redraw */
+    int n;
+    u16 i;
+
+    for (n = 0; n < STARS_PER_FRAME; n++) {
+        i = star_anim_cursor;
+        star_color[i] = (u8)((star_rand() & 30u) + 1u);
+        plot_pixel(screen, star_x[i], star_row_off[i], star_color[i]);
+        star_anim_cursor = (u16)(i + 1u);
+        if (star_anim_cursor >= NUM_STARS) {
+            star_anim_cursor = 0;
+        }
     }
 }

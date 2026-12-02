@@ -233,6 +233,8 @@ const ROCKET_POS_X = 256;            // 64px wide rocket anchored at right edge 
 const ROCKET_POS_Y = 130;            // place in lower screen region (bottom 70%)
 const ROCKET_TOP_HEIGHT = 40;
 const ROCKET_CENTER_HEIGHT = 40;
+const ROCKET_BOTTOM_HEIGHT = 41;
+const ROCKET_FULL_HEIGHT = 121;   // top+center+bottom assembled bob
 const ROCKET_PART_MAX_Y = 216;       // keep the 40px carried part inside 256px display
 const ROCKET_TOP_GROUND_X = 16;
 const ROCKET_TOP_GROUND_Y = 200;
@@ -1220,7 +1222,8 @@ main:
                 {
                     call PasteBackground(asset_letters[i], x, LETTER_CAPTION_Y);
                 }
-                if((draw_mask & bit) != 0)
+                // Paste only on bit rise; dynamic BOB bg saves keep caption pixels intact.
+                if((draw_mask & bit) != 0 && (prev_mask & bit) == 0)
                 {
                     call GetBobBackground(asset_letters[i], x, LETTER_CAPTION_Y);
                     call PasteBob(asset_letters[i], x, LETTER_CAPTION_Y, 1);
@@ -1458,6 +1461,7 @@ main:
                 rocket_part_carried = 0;
                 rocket_part_to_rocket = 1;
                 rocket_part_x = ROCKET_POS_X;
+                call mark_rocket_dirty_both();
             }
             return;
         }
@@ -1473,6 +1477,7 @@ main:
                 rocket_part_y = part_y;
                 rocket_part_to_rocket = 0;
                 rocket_part_state = rocket_part_state + 1;
+                call mark_rocket_dirty_both();
                 call PlaySoundEffect(SFX_FUEL_SET);
                 if (rocket_part_state >= 2)
                 {
@@ -1620,7 +1625,63 @@ main:
         }
     }
 
+    proc mark_rocket_dirty_both() -> void {
+        rocket_dirty_a = 1;
+        rocket_dirty_b = 1;
+    }
+
+    // 16x1 beam segment vs rocket pad / static part boxes (laser erase punches level holes).
+    proc beam_overlaps_rocket_gfx(bx:int, by:int) -> byte {
+        var beam_right:int;
+        var pad_bottom_y:int;
+
+        beam_right = bx + 15;
+        if(by >= ROCKET_POS_Y && by < ROCKET_POS_Y + ROCKET_FULL_HEIGHT)
+        {
+            if(beam_right >= ROCKET_POS_X && bx <= ROCKET_POS_X + 63) { return 1; }
+        }
+
+        if(rocket_assembled == 0)
+        {
+            pad_bottom_y = ROCKET_POS_Y + ROCKET_TOP_HEIGHT + ROCKET_CENTER_HEIGHT;
+            if(by >= pad_bottom_y && by < pad_bottom_y + ROCKET_BOTTOM_HEIGHT)
+            {
+                if(beam_right >= ROCKET_POS_X && bx <= ROCKET_POS_X + 63) { return 1; }
+            }
+            if(rocket_part_state == 0 && rocket_part_carried == 0 && rocket_part_to_rocket == 0)
+            {
+                if(by >= ROCKET_CENTER_SHELF_Y && by < ROCKET_CENTER_SHELF_Y + ROCKET_CENTER_HEIGHT)
+                {
+                    if(beam_right >= ROCKET_CENTER_SHELF_X && bx <= ROCKET_CENTER_SHELF_X + 63) { return 1; }
+                }
+                if(by >= ROCKET_TOP_GROUND_Y && by < ROCKET_TOP_GROUND_Y + ROCKET_TOP_HEIGHT)
+                {
+                    if(beam_right >= ROCKET_TOP_GROUND_X && bx <= ROCKET_TOP_GROUND_X + 63) { return 1; }
+                }
+            }
+            else if(rocket_part_state == 1 && rocket_part_carried == 0 && rocket_part_to_rocket == 0)
+            {
+                if(by >= ROCKET_TOP_GROUND_Y && by < ROCKET_TOP_GROUND_Y + ROCKET_TOP_HEIGHT)
+                {
+                    if(beam_right >= ROCKET_TOP_GROUND_X && bx <= ROCKET_TOP_GROUND_X + 63) { return 1; }
+                }
+            }
+        }
+        return 0;
+    }
+
     proc draw_rocket_on_current_screen(use_b:byte, rocket_bob:int) -> void {
+        if(use_b != 0)
+        {
+            if(rocket_dirty_b == 0) { return; }
+            rocket_dirty_b = 0;
+        }
+        else
+        {
+            if(rocket_dirty_a == 0) { return; }
+            rocket_dirty_a = 0;
+        }
+
         if (rocket_assembled != 0)
         {
             call PasteBob(rocket_bob, ROCKET_POS_X, ROCKET_POS_Y, 1);
@@ -1765,6 +1826,11 @@ main:
                     move.b 81(a1),81(a0)
                     move.b 121(a1),121(a0)
                     move.b 161(a1),161(a0)
+                }
+                if(beam_overlaps_rocket_gfx(prev_x, prev_y) != 0)
+                {
+                    if(use_b != 0) { rocket_dirty_b = 1; }
+                    else { rocket_dirty_a = 1; }
                 }
             }
 
@@ -2996,7 +3062,7 @@ main:
         }
     }
 
-    proc draw_bonus_on_current_screen() -> void {
+    proc draw_bonus_on_current_screen(use_b:byte) -> void {
         if(bonus_active != 0)
         {
             if(bonus_text_bob <= 0)
@@ -3012,6 +3078,8 @@ main:
             {
                 call Text(BONUS_TEXT_X, BONUS_TEXT_Y, &bonus_text, HUD_TEXT_COLOR_IDX);
             }
+            if(use_b != 0) { bonus_drawn_b = 1; }
+            else { bonus_drawn_a = 1; }
         }
     }
 
@@ -3152,8 +3220,16 @@ main:
         call erase_rocket_part_on_current_screen(use_b);
         call PasteBackground(prev_bob, prev_x, prev_y);
         call clear_rocket_part_source_on_current_screen(use_b);
-        call RestoreLevelStrip(BONUS_TEXT_X * 8, BONUS_TEXT_Y * 8, 8);
-        call RestoreLevelStrip(BONUS_TEXT_X * 8 + 32, BONUS_TEXT_Y * 8, 8);
+        if(bonus_active != 0 || (use_b != 0 && bonus_drawn_b != 0) || (use_b == 0 && bonus_drawn_a != 0))
+        {
+            call RestoreLevelStrip(BONUS_TEXT_X * 8, BONUS_TEXT_Y * 8, 8);
+            call RestoreLevelStrip(BONUS_TEXT_X * 8 + 32, BONUS_TEXT_Y * 8, 8);
+            if(bonus_active == 0)
+            {
+                if(use_b != 0) { bonus_drawn_b = 0; }
+                else { bonus_drawn_a = 0; }
+            }
+        }
         call draw_letter_caption_on_current_screen(use_b);
 
         draw_bob = select_player_bob_for_buffer(use_b);
@@ -3172,19 +3248,21 @@ main:
         call draw_laser_on_current_screen(use_b);
         call draw_rocket_on_current_screen(use_b, rocket_bob);
         call draw_hud_on_current_screen(use_b);
-        call draw_bonus_on_current_screen();
+        call draw_bonus_on_current_screen(use_b);
 
         return draw_bob;
     }
 
     // Rebuild both buffers with map, player and rocket in a consistent state.
     proc prime_level_buffers(player_bob_a:int, player_bob_b:int) -> void {
+        call mark_rocket_dirty_both();
         call CopyLevelBuffer();
         call GetBobBackground(player_bob_a, player_x, player_y);
         call PasteBob(player_bob_a, player_x, player_y, 1);
         call draw_rocket_on_current_screen(0, rocket_bob_a);
         call draw_hud_on_current_screen(0);
         call SwapScreen();
+        call mark_rocket_dirty_both();
         call CopyLevelBuffer();
         call GetBobBackground(player_bob_b, player_x, player_y);
         call PasteBob(player_bob_b, player_x, player_y, 1);
@@ -3644,6 +3722,7 @@ main:
             call SwapScreen();
             call CopyLevelBuffer();
             call PasteBob(stand_bob, player_x, player_y, 1);
+            rocket_dirty_a = 1;
             call draw_rocket_on_current_screen(0, rocket_bob_a);
             call WaitFrame();
             call Show();
@@ -3663,6 +3742,7 @@ main:
             call SwapScreen();
             call CopyLevelBuffer();
             call PasteBob(anim_bob, player_x, player_y, 1);
+            rocket_dirty_a = 1;
             call draw_rocket_on_current_screen(0, rocket_bob_a);
             call WaitFrame();
             call Show();
@@ -3741,6 +3821,7 @@ main:
         {
             call SwapScreen();
             call CopyLevelBuffer();
+            rocket_dirty_a = 1;
             call draw_rocket_on_current_screen(0, rocket_bob_a);
             if(game_over_text_bob <= 0)
             {
@@ -4800,6 +4881,7 @@ code level_code:
             rocket_assembled = 0;
             rocket_part_state = 0;
         }
+        call mark_rocket_dirty_both();
 
         // Load global into typed local for array access
         map_ptr = map_data;
@@ -5184,6 +5266,10 @@ data main_data:
     letter_caption_drawn_b.b = 0
     bonus_active.b = 0
     bonus_ttl.w = 0
+    bonus_drawn_a.b = 0
+    bonus_drawn_b.b = 0
+    rocket_dirty_a.b = 1
+    rocket_dirty_b.b = 1
 
 data hud_strings:
     hud_digit_chars.b = "0123456789", 0
