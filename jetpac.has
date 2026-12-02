@@ -294,6 +294,7 @@ const START_LETTERS_WHEN = 1;    //starts letters when gathered the amount of en
 
 const F1_DEBUG = 0;
 const MENU_TEXT_BOB_COUNT = 35;
+const HUD_DIGIT_BOB_COUNT = 10;
 
     public CreateMap;
     public CopyLevelBuffer;
@@ -2055,22 +2056,114 @@ main:
         }
     }
 
+    proc free_hud_digit_bobs() -> void {
+        var i:int;
+        var handle:int;
+
+        for i = 0 to HUD_DIGIT_BOB_COUNT - 1
+        {
+            handle = hud_digit_bobs[i];
+            if(handle > 0) { call DestroyBob(handle); }
+            hud_digit_bobs[i] = 0;
+        }
+    }
+
     proc free_text_bobs() -> void {
         call free_menu_text_bobs();
+        call free_hud_digit_bobs();
         if(hud_text_bob > 0) { call DestroyBob(hud_text_bob); }
         if(bonus_text_bob > 0) { call DestroyBob(bonus_text_bob); }
+        if(game_over_text_bob > 0) { call DestroyBob(game_over_text_bob); }
         hud_text_bob = 0;
         bonus_text_bob = 0;
+        game_over_text_bob = 0;
+    }
+
+    // Reusable "0".."9" digit bobs only (after SetFont / HeapInit).
+    // Labels are baked into level_screen via Text — keeping a full HUD bob too
+    // OOMs the tight Chip heap after asset CreateBobs.
+    // Do not DestroyBob here: HeapInit has already invalidated prior handles.
+    proc init_hud_text_bobs() -> int {
+        var i:int;
+        var handle:int;
+        var ch:byte;
+
+        for i = 0 to HUD_DIGIT_BOB_COUNT - 1
+        {
+            hud_digit_bobs[i] = 0;
+        }
+        hud_text_bob = 0;
+
+        for i = 0 to HUD_DIGIT_BOB_COUNT - 1
+        {
+            ch = hud_digit_chars[i];
+            hud_digit_bake[0] = ch;
+            handle = PrintToBob(&hud_digit_bake, HUD_TEXT_COLOR_IDX, 3);
+            if(handle <= 0) { return -1; }
+            hud_digit_bobs[i] = handle;
+        }
+        return 0;
+    }
+
+    // Draw static HUD labels into the level buffer (no heap). Called after CreateMap.
+    proc bake_hud_labels_into_level() -> void {
+        var saved:int;
+
+        saved = gfx_current_screen_ptr;
+        gfx_current_screen_ptr = &level_screen;
+        call Text(0, 0, &hud_base_text, HUD_TEXT_COLOR_IDX);
+        gfx_current_screen_ptr = saved;
+    }
+
+    proc paste_hud_digit_char(char_idx:int) -> void {
+        var ch:byte;
+        var d:int;
+        var handle:int;
+
+        ch = hud_line_text[char_idx];
+        d = ch - ASCII_0;
+        if(d < 0) { return; }
+        if(d > 9) { return; }
+        handle = hud_digit_bobs[d];
+        if(handle > 0)
+        {
+            call PasteBob(handle, char_idx * 8, 0, 1);
+        }
+    }
+
+    proc paste_hud_digits() -> void {
+        call paste_hud_digit_char(6);
+        call paste_hud_digit_char(7);
+        call paste_hud_digit_char(8);
+        call paste_hud_digit_char(9);
+        call paste_hud_digit_char(18);
+        call paste_hud_digit_char(22);
+        call paste_hud_digit_char(23);
+        call paste_hud_digit_char(29);
+        call paste_hud_digit_char(30);
+        call paste_hud_digit_char(31);
+        call paste_hud_digit_char(32);
+        call paste_hud_digit_char(36);
+        call paste_hud_digit_char(37);
+        call paste_hud_digit_char(38);
     }
 
     proc draw_menu_text(slot:int, x:int, y:int, string:int, color:int) -> void {
         var handle:int;
 
         handle = menu_text_bobs[slot];
-        if(handle == 0)
+        if(handle <= 0)
         {
             handle = PrintToBob(string, color, 3);
-            menu_text_bobs[slot] = handle;
+            // Never cache a failed handle (-1); keep 0 so later frames can retry.
+            if(handle > 0)
+            {
+                menu_text_bobs[slot] = handle;
+            }
+            else
+            {
+                menu_text_bobs[slot] = 0;
+            }
         }
         if(handle > 0)
         {
@@ -2842,6 +2935,7 @@ main:
         if(hud_force_redraw != 0) { hud_changed = 1; }
         if(hud_changed != 0)
         {
+            // Mutate digit slots only — no PrintToBob rebake (that hitch on score ticks).
             call hud_write_score(current_score);
             call hud_write_high(high_score);
             call hud_write_fuel(rocket_fuel);
@@ -2852,9 +2946,6 @@ main:
             lives_digit = hud_digit_chars[shown_lives];
             hud_line_text[18] = lives_digit;
             call hud_write_level(current_level);
-
-            if(hud_text_bob > 0) { call DestroyBob(hud_text_bob); }
-            hud_text_bob = PrintToBob(&hud_line_text, HUD_TEXT_COLOR_IDX, 1);
 
             hud_prev_score = current_score;
             hud_prev_high_score = high_score;
@@ -2894,10 +2985,10 @@ main:
             dbf d7,.hud_row_copy
         }
 
-        // Keep HUD on top after all dynamic BOB rendering.
-        if(hud_text_bob > 0)
+        // Labels live in level_screen strip; only paste prebaked digit bobs here.
+        if(hud_digit_bobs[0] > 0)
         {
-            call PasteBob(hud_text_bob, 0, 0, 1);
+            call paste_hud_digits();
         }
         else
         {
@@ -2908,9 +2999,10 @@ main:
     proc draw_bonus_on_current_screen() -> void {
         if(bonus_active != 0)
         {
-            if(bonus_text_bob == 0)
+            if(bonus_text_bob <= 0)
             {
                 bonus_text_bob = PrintToBob(&bonus_text, HUD_TEXT_COLOR_IDX, 3);
+                if(bonus_text_bob <= 0) { bonus_text_bob = 0; }
             }
             if(bonus_text_bob > 0)
             {
@@ -2949,6 +3041,13 @@ main:
         }
 
         call SetFont(&fonts);
+
+        // Digits before assets so PrintToBob still has Chip heap headroom.
+        if(init_hud_text_bobs() == -1)
+        {
+            call DebugLogStr(&dbg_err_hud_bobs);
+            return -1;
+        }
 
         if(load_all_assets() == -1)
         {
@@ -3636,12 +3735,18 @@ main:
         var wait_counter:int;
 
         game_over_text_bob = PrintToBob(&game_over_text, HUD_TEXT_COLOR_IDX, 3);
+        if(game_over_text_bob <= 0) { game_over_text_bob = 0; }
         wait_counter = 0;
         while (wait_counter < GAME_OVER_WAIT_FRAMES)
         {
             call SwapScreen();
             call CopyLevelBuffer();
             call draw_rocket_on_current_screen(0, rocket_bob_a);
+            if(game_over_text_bob <= 0)
+            {
+                game_over_text_bob = PrintToBob(&game_over_text, HUD_TEXT_COLOR_IDX, 3);
+                if(game_over_text_bob <= 0) { game_over_text_bob = 0; }
+            }
             if(game_over_text_bob > 0)
             {
                 call PasteBob(game_over_text_bob, (20-5) * 8, 22 * 8, 1);
@@ -4841,6 +4946,9 @@ code level_code:
                 }
             }
         }
+
+        // Static HUD labels into level strip (digits PasteBob'd each dirty draw).
+        call bake_hud_labels_into_level();
     }
 
     proc ClearLevelBuffer() -> void
@@ -5016,6 +5124,7 @@ data main_data:
     hud_prev_lives.b = 0
     hud_prev_fuel.b = 0
     hud_text_bob.l = 0
+    hud_digit_bobs.l[HUD_DIGIT_BOB_COUNT]
     bonus_text_bob.l = 0
     game_over_text_bob.l = 0
     hud_dirty_a.b = 0
@@ -5078,6 +5187,9 @@ data main_data:
 
 data hud_strings:
     hud_digit_chars.b = "0123456789", 0
+    hud_digit_bake.b = "0", 0
+    // Labels only; mutable digit slots are spaces — digits PasteBob'd on top.
+    hud_base_text.b = "score:      lives:  l:    hi:     f:   %", 0
     hud_line_text.b = "score:0000  lives:3 l:01  hi:0000 f:000%", 0
     bonus_text.b = "bonus 100pts", 0
     menu_title_text.b = "astronaut jet pac", 0
@@ -5162,6 +5274,7 @@ bss highscore_bss:
 data debug_strings:
     dbg_err_setgfx.b      = "[ERR] SetGraphicsMode failed", 0
     dbg_err_load_assets.b = "[ERR] load_all_assets failed", 0
+    dbg_err_hud_bobs.b    = "[ERR] init_hud_text_bobs failed", 0
     dbg_err_meteor_bobs.b = "[ERR] load_meteor_bobs failed", 0
     dbg_err_expl_bobs.b   = "[ERR] load_explosion_bobs failed", 0
     dbg_err_expl_alloc_a.b = "[ERR] expl CreateBob A failed at slot", 0

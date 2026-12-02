@@ -1,8 +1,8 @@
 ---
+name: jetpac-clone-feature-68000-has
 description: "Create or extend a JetPac clone feature in this workspace using Motorola 68000 assembly in HAS syntax."
-name: "JetPac Clone Feature (68000/HAS)"
+disable-model-invocation: true
 argument-hint: "Which JetPac feature or subsystem should be implemented next?"
-agent: "agent"
 ---
 Build or extend one small JetPac-clone subsystem in this repository.
 
