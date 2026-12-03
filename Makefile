@@ -41,7 +41,8 @@ GAME_LIBRARY_OBJECTS := $(addprefix $(BUILD_DIR)/,$(addsuffix .o,$(LIBS)))
 
 GFX_SPACE_CODE ?= 0
 GFX_SPACE_GLYPH ?= 0
-HEAP_MEMORY ?= 141308
+# Includes room for all explosion buffers and the full high-score ladder cache.
+HEAP_MEMORY ?= 174076
 COMMON_DEFINES := -D GFX_SPACE_CODE=$(GFX_SPACE_CODE) -D GFX_SPACE_GLYPH=$(GFX_SPACE_GLYPH) -D HEAP_MEMORY=$(HEAP_MEMORY)
 VASM_FLAGS := -m$(CPU) -quiet -Fhunk -kick1hunks -I $(LIB_DIR) -D DISABLE_DUALPF=1 $(COMMON_DEFINES)
 VBCC_VASM_FLAGS := -m$(CPU) -quiet -Fhunk -kick1hunks -nowarn=62 -I $(LIB_DIR) $(COMMON_DEFINES)
@@ -86,6 +87,9 @@ $(BUILD_DIR)/%.o: assets/%.s | $(BUILD_DIR) check-tools
 $(BUILD_DIR)/%.o: $(LIB_DIR)/%.s | $(BUILD_DIR) check-tools
 	$(VASM) $(VASM_FLAGS) "$<" -o "$@"
 
+$(BUILD_DIR)/heap.o: $(LIB_DIR)/heap.s Makefile | $(BUILD_DIR) check-tools
+	$(VASM) $(VASM_FLAGS) "$<" -o "$@"
+
 $(BUILD_DIR)/star_c.s: star.c | $(BUILD_DIR) check-tools
 	$(VBCC_CC) -cpu=$(CPU) -quiet $(VBCC_OPT_FLAGS) -o="$@" $(if $(wildcard $(VBCC_INCLUDE)),-I=$(VBCC_INCLUDE)) "$<"
 
@@ -110,4 +114,4 @@ list-modules:
 
 help:
 	@echo "Targets: all, jetpac, frontpage, build-68020, game, clean, rebuild, list-modules"
-	@echo "Overrides: CPU=68000 (default)|68020 HEAP_MEMORY=141308 HASC_PYTHON=... HASC_ROOT=... VASM=... VLINK=... VBCC_CC=... LIBS='graphics input'"
+	@echo "Overrides: CPU=68000 (default)|68020 HEAP_MEMORY=174076 HASC_PYTHON=... HASC_ROOT=... VASM=... VLINK=... VBCC_CC=... LIBS='graphics input'"

@@ -224,7 +224,7 @@ const METEOR_DIR_RIGHT = 1;
 const UFO_VDIR_UP = 0;
 const UFO_VDIR_DOWN = 1;
 const UFO_VERT_SPEED = 1;
-const MAX_EXPLOSIONS = 2;            // 2 slots x 8 BOBs = 16 BOBs; keep small to fit heap
+const MAX_EXPLOSIONS = 2;            // Two BOBs per slot, one for each screen buffer.
 const EXPLOSION_ANIM_FRAMES = 4;     // expl_1 .. expl_4
 const EXPLOSION_ANIM_RATE = 3;       // frames per explosion cel
 const EXPLOSION_MAX_X = 288;         // 32x32 sprite in 320-wide display
@@ -288,8 +288,8 @@ const MENU_PLAYER_Y = 168+10;
 const MENU_GROUND_Y = 208;
 const MENU_VIEW_TITLE = 0;
 const MENU_VIEW_LADDER = 1;
-const MENU_TITLE_SHOW_FRAMES = 100;
-const MENU_LADDER_SHOW_FRAMES = 100;
+const MENU_TITLE_SHOW_FRAMES = 60;
+const MENU_LADDER_SHOW_FRAMES = 60;
 const GADGET_TYPE_EDITBOX = 2;
 const MAX_SPRITES = 8;
 const START_LETTERS_WHEN = 1;    //starts letters when gathered the amount of energy cells
@@ -2538,7 +2538,7 @@ main:
                     rocket_dy = -rocket_dy;
                 }
 
-                pl_wait = pl_wait - 1;
+                pl_wait--;
                 if(pl_wait <= 0)
                 {
                     pl_wait = 3;
@@ -2562,7 +2562,7 @@ main:
                 }
             }
 
-            menu_view_timer = menu_view_timer - 1;
+            menu_view_timer--;
             if(menu_view_timer <= 0)
             {
                 if(menu_view == MENU_VIEW_TITLE)
