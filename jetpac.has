@@ -330,13 +330,6 @@ main:
         cpu_type = GetCPUType();
     }
 
-    inline native proc peek_b(__reg(a0) a: long) -> byte {
-        asm {
-            moveq #0,d0
-            move.b (a0),d0
-        }
-    }
-
     // Wait exactly one new video frame (prevents fast CPUs from returning
     // multiple times while the beam is still on the same VBlank line).
     inline native proc WaitFrame() -> void {
@@ -2315,7 +2308,7 @@ main:
         if(highscore_needs_insert != 0)
         {
             call run_highscore_name_entry(current_score);
-            call highscore_insert_new_top(current_score, &highscore_entry_name);
+            call highscore_insert_new_top(current_score);
             highscore_needs_insert = 0;
         }
         call menu_write_high(high_score);
@@ -2677,7 +2670,7 @@ main:
         }
     }
 
-    proc highscore_set_name(slot:int, name_ptr:long) -> void {
+    proc highscore_set_name(slot:int) -> void {
         var base:int;
         var i:int;
         var ch:byte;
@@ -2691,7 +2684,7 @@ main:
 
         for i = 0 to HIGHSCORE_NAME_MAX - 1
         {
-            ch = peek_b(name_ptr + i);
+            ch = highscore_entry_name[i];
             if(ch == 0)
             {
                 i = HIGHSCORE_NAME_MAX;
@@ -2836,7 +2829,7 @@ main:
         return 0;
     }
 
-    proc highscore_insert_new_top(score:int, name_ptr:ptr) -> void {
+    proc highscore_insert_new_top(score:int) -> void {
         var i:int;
         var j:int;
         var insert_pos:int;
@@ -2881,7 +2874,7 @@ main:
         }
 
         highscore_scores[insert_pos] = score;
-        call highscore_set_name(insert_pos, name_ptr);
+        call highscore_set_name(insert_pos);
         high_score = highscore_scores[0];
     }
 
@@ -2912,11 +2905,12 @@ main:
             while(name_len < HIGHSCORE_NAME_MAX)
             {
                 ch = highscore_names[base + name_len];
-                if(ch != 0)
+                if(ch == 0)
                 {
-                    highscore_io_buffer[pos] = ch;
-                    pos = pos + 1;
+                    break;
                 }
+                highscore_io_buffer[pos] = ch;
+                pos = pos + 1;
                 name_len = name_len + 1;
             }
 
